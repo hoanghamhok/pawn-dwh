@@ -1,0 +1,158 @@
+version: 2
+models:
+  - name: dim_date
+    columns:
+      - name: date_day
+        data_tests: [unique, not_null]
+
+  - name: dim_branch
+    columns:
+      - name: branch_id
+        data_tests: [unique, not_null]
+
+  - name: dim_product
+    columns:
+      - name: product_code
+        data_tests: [unique, not_null]
+
+  - name: dim_customer
+    description: Customer dimension with history (SCD type 2). Contains no names, phone numbers or ID numbers.
+    columns:
+      - name: customer_key
+        description: Surrogate key of one version of a customer.
+        data_tests: [unique, not_null]
+      - name: person_key
+        description: Groups the customer numbers that belong to one person.
+    data_tests:
+      - expression: {arguments: {condition: "valid_from < valid_to"}}
+
+  - name: fct_disbursement
+    description: One row per loan contract.
+    columns:
+      - name: contract_id
+        data_tests: [unique, not_null]
+      - name: customer_key
+        data_tests:
+          - not_null
+          - relationships: {arguments: {to: ref('dim_customer'), field: customer_key}}
+      - name: branch_id
+        data_tests:
+          - relationships: {arguments: {to: ref('dim_branch'), field: branch_id}}
+      - name: product_code
+        data_tests:
+          - relationships: {arguments: {to: ref('dim_product'), field: product_code}}
+      - name: status
+        data_tests:
+          - accepted_values: {arguments: {values: [ACTIVE, CLOSED, LIQUIDATED]}}
+
+  - name: fct_payment
+    description: One row per payment, split into fee, interest and principal.
+    columns:
+      - name: payment_id
+        data_tests: [unique, not_null]
+      - name: contract_id
+        data_tests:
+          - relationships: {arguments: {to: ref('fct_disbursement'), field: contract_id}}
+    data_tests:
+      - expression:
+          name: payment_is_fully_allocated
+          arguments: {condition: "amount = fee_paid + interest_paid + principal_paid"}
+
+  - name: fct_loan_daily
+    description: Balance, lateness and collateral of every open contract per snapshot day.
+    columns:
+      - name: outstanding_principal
+        data_tests: [not_null]
+      - name: collateral_value
+        data_tests: [not_null]
+      - name: debt_group
+        description: 1 = current, 2 = watch, 3 to 5 = bad debt.
+        data_tests:
+          - accepted_values: {arguments: {values: [1, 2, 3, 4, 5], quote: false}}
+    data_tests:
+      - expression:
+          name: balance_is_not_negative
+          arguments: {condition: "outstanding_principal >= 0 and overdue_amount >= 0"}
+      - expression:
+          name: overdue_amount_and_days_agree
+          arguments: {condition: "(overdue_amount > 0) = (days_past_due > 0)"}
+
+  - name: fct_application
+    description: One row per app application, with the time it reached each step.
+    columns:
+      - name: application_id
+        data_tests: [unique, not_null]
+      - name: outcome
+        data_tests:
+          - accepted_values: {arguments: {values: [DISBURSED, APPROVED, REJECTED, SUBMITTED, ABANDONED]}}
+
+  - name: mart_portfolio_daily
+    description: Loan book per day, branch and product.
+    data_tests:
+      - expression:
+          name: risk_measures_are_nested
+          arguments: {condition: "bad_debt_principal <= par30_principal and par30_principal <= outstanding_principal"}
+
+  - name: mart_cashflow_daily
+    description: Disbursements and collections per day, branch and product.
+
+  - name: mart_vintage
+    description: Share of each monthly cohort that is over 30 days late or written off, by age.
+    data_tests:
+      - expression: {arguments: {condition: "bad_rate between 0 and 1 and months_on_book >= 0"}}
+
+  - name: mart_app_funnel_daily
+    description: App visits by the furthest step they reached.
+
+unit_tests:
+  - name: lateness_and_balance_of_a_loan
+    description: >
+      Three contracts of 3,000,000 in three instalments of 1,000,000 principal + 100,000 interest + 50,000 fee,
+      looked at 15 days after the second due date.
+    model: fct_loan_daily
+    overrides:
+      macros: {is_incremental: false}
+      vars: {business_date: "2026-03-16", daily_snapshots_from: "2026-03-16"}
+    given:
+      - input: ref('dim_date')
+        rows:
+          - {date_day: 2026-03-16, is_month_end: false}
+      - input: ref('fct_disbursement')
+        rows:
+          - {contract_id: 1, disbursed_date: 2026-01-01, principal: 3000000, appraised_value: 5000000, asset_model_code: BIKE}
+          - {contract_id: 2, disbursed_date: 2026-01-01, principal: 3000000, appraised_value: 5000000, asset_model_code: BIKE}
+          - {contract_id: 3, disbursed_date: 2026-01-01, principal: 3000000, appraised_value: 5000000, asset_model_code: BIKE}
+          - {contract_id: 4, disbursed_date: 2026-01-01, principal: 3000000, appraised_value: 5000000, asset_model_code: BIKE, closed_date: 2026-03-10}
+      - input: ref('int_payment_ranges')
+        rows:
+          # 1 paid both instalments, 2 only the first, 3 also paid 400,000 of the second
+          - {contract_id: 1, valid_from: 2026-03-01, valid_to: infinity, total_paid: 2300000}
+          - {contract_id: 2, valid_from: 2026-02-01, valid_to: infinity, total_paid: 1150000}
+          - {contract_id: 3, valid_from: 2026-02-01, valid_to: 2026-03-02, total_paid: 1150000}
+          - {contract_id: 3, valid_from: 2026-03-02, valid_to: infinity, total_paid: 1550000}
+      - input: ref('int_installment_ranges')
+        format: sql
+        rows: |
+          select
+              c as contract_id,
+              n as installment_no,
+              ('2026-01-01'::date + make_interval(months => n))::date as due_date,
+              case when n = 3 then 'infinity'::date
+                  else ('2026-01-01'::date + make_interval(months => n + 1))::date end as next_due_date,
+              1000000 as principal_due,
+              100000 as interest_due,
+              50000 as fee_due,
+              (n - 1) * 1150000 as due_from,
+              n * 1150000 as due_to,
+              (n - 1) * 1000000 as principal_before
+          from generate_series(1, 4) as c, generate_series(1, 3) as n
+      - input: ref('int_prices_daily')
+        rows:
+          - {asset_model_code: BIKE, price_date: 2026-01-01, price: 100}
+          - {asset_model_code: BIKE, price_date: 2026-03-16, price: 90}
+    expect:
+      rows:
+        - {contract_id: 1, outstanding_principal: 1000000, overdue_amount: 0, days_past_due: 0, debt_group: 1, collateral_value: 4500000}
+        - {contract_id: 2, outstanding_principal: 2000000, overdue_amount: 1150000, days_past_due: 15, debt_group: 2, collateral_value: 4500000}
+        # 400,000 covers the fee (50,000) and interest (100,000) first, so 250,000 goes to principal
+        - {contract_id: 3, outstanding_principal: 1750000, overdue_amount: 750000, days_past_due: 15, debt_group: 2, collateral_value: 4500000}

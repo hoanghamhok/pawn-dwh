@@ -1,0 +1,15 @@
+[theme]
+base = "light"
+primaryColor = "#257de0"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f9f9f9"
+textColor = "#191919"
+
+[server]
+address = "127.0.0.1"  # the dashboard has no login, so keep it off the network
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false

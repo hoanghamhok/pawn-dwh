@@ -1,0 +1,24 @@
+# local environment
+.venv/
+.local/
+.env
+
+# generated data and build output
+data/
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/
+dbt/.user.yml
+.databricks/
+logs/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+
+# personal notes, not part of the project
+notes/
+
+# editor and assistant settings of this machine
+.claude/
+.vscode/
+.idea/

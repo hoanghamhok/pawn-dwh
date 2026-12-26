@@ -1,0 +1,14 @@
+version: 2
+sources:
+  - name: raw
+    description: Data as delivered by the source systems. Every version of a row is kept.
+    tables:
+      - name: branches
+      - name: products
+      - name: customers
+      - name: contracts
+      - name: installments
+      - name: payments
+      - name: market_prices
+      - name: app_events
+      - name: app_sessions

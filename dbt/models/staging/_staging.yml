@@ -1,0 +1,23 @@
+version: 2
+models:
+  - name: stg_customer_versions
+    description: Cleaned customer versions. Personal identifiers are replaced by a hash.
+    columns:
+      - name: person_key
+        description: Same value for every customer number that belongs to the same person.
+        data_tests: [not_null]
+      - name: region
+        description: Empty when the province is spelled in a way that province_spellings does not know yet.
+        data_tests:
+          - not_null: {config: {severity: warn}}
+  - name: stg_contracts
+    columns:
+      - name: contract_id
+        data_tests: [unique, not_null]
+  - name: stg_installments
+    data_tests:
+      - expression: {arguments: {condition: "principal_due > 0 and interest_due >= 0 and fee_due >= 0"}}
+  - name: stg_payments
+    columns:
+      - name: payment_id
+        data_tests: [unique, not_null]

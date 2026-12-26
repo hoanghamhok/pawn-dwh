@@ -1,0 +1,11 @@
+version: 2
+models:
+  - name: int_installment_ranges
+    description: Instalments as consecutive ranges of money, used to allocate payments.
+  - name: int_payment_ranges
+    description: Running total paid per contract, with validity dates.
+  - name: int_prices_daily
+    description: Gap-free daily price per asset model.
+    columns:
+      - name: price
+        data_tests: [not_null]

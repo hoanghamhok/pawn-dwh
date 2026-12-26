@@ -1,0 +1,43 @@
+name: lending
+version: "1.0.0"
+profile: lending
+
+model-paths: [models]
+seed-paths: [seeds]
+test-paths: [tests]
+macro-paths: [macros]
+
+flags:
+  send_anonymous_usage_stats: false
+
+vars:
+  # The day being processed. The pipeline always passes it, so a rerun of an old day gives the same result.
+  business_date: "2026-12-01"
+  # fct_loan_daily keeps every day from here on, and only month ends before that.
+  daily_snapshots_from: "2026-11-01"
+  # Payments can be corrected afterwards, so each run rebuilds the last few days of balances.
+  restate_days: 3
+
+seeds:
+  lending:
+    +schema: staging
+
+models:
+  lending:
+    staging:
+      +schema: staging
+      +materialized: view
+    intermediate:
+      +schema: intermediate
+      +materialized: table
+      # fresh statistics, so the range joins that follow get a good query plan
+      +post-hook: "analyze {{ this }}"
+    marts:
+      +schema: marts
+      +materialized: table
+      +post-hook: "analyze {{ this }}"
+      +grants:
+        select: [analyst]
+
+on-run-end:
+  - "grant usage on schema marts to analyst"

@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  pipeline:
+    name: Lint, unit tests and end-to-end run
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: pawn
+          POSTGRES_PASSWORD: pawn
+          POSTGRES_DB: dwh
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U pawn -d dwh" --health-interval 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: pip install -r requirements-dev.txt
+      - run: bash scripts/get_jdbc_driver.sh
+      - run: bash scripts/get_delta_jars.sh
+      - run: ruff check .
+      - run: python -m pytest --durations=10
+
+  dag:
+    name: Airflow DAG
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      AIRFLOW_VERSION: "3.4.1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: >-
+          pip install "apache-airflow==$AIRFLOW_VERSION" pytest
+          --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-$AIRFLOW_VERSION/constraints-3.12.txt"
+      # conftest.py needs the libraries of the pipeline, which Airflow does not have
+      - run: python -m pytest tests/test_dag.py --noconftest
+
+  stack:
+    name: Docker stack loads one day through Airflow and Kafka
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SIM_SCALE: "0.1"
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker compose up -d --build --wait --wait-timeout 900 price-api postgres kafka
+      - run: docker compose run --rm setup
+      - run: docker compose up -d airflow dashboard
+      - name: Run the DAG for 1 December 2026
+        run: bash scripts/smoke_test.sh
+      - if: failure()
+        run: docker compose logs --tail 200
