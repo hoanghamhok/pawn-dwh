@@ -1,4 +1,5 @@
 -r requirements.txt
+pyspark[connect]         # Spark Connect for tests/test_lakehouse.py; requirements.txt sets the version
 pytest==9.2.0
 ruff==0.17.8
 moto[server,s3]==5.2.7   # fake S3 for the data lake tests
