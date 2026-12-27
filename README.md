@@ -191,7 +191,7 @@ Trong Docker, đặt `BRIEF_WRITER` và `ANTHROPIC_API_KEY` trong file `.env`. M
 
 ## Giới hạn
 
-- Bộ Docker Compose mới được kiểm tra cấu hình, chưa chạy trọn vẹn lần nào, nên Airflow cũng chưa chạy theo lịch. Các số đo ở trên lấy từ lần chạy trực tiếp trên Windows.
+- Bộ Docker Compose mới chạy trong CI ([`ci.yml`](.github/workflows/ci.yml)): mỗi lần đẩy code lên `main`, Airflow tự nạp ngày 01/12/2026 qua Kafka với 10% lượng dữ liệu, rồi CI kiểm tra dashboard có phản hồi. Chưa chạy nhiều ngày liên tục theo lịch. Các số đo ở trên lấy từ lần chạy trực tiếp trên Windows.
 - Dữ liệu là giả lập. Các chỉ số nợ mô phỏng cách phân nhóm nợ của Ngân hàng Nhà nước, không dùng cho báo cáo thật.
 - Bản Databricks đã chạy bằng tay, chưa chạy theo lịch nhiều ngày. File sự kiện được tải lên bằng lệnh, chưa có bước tự động.
 - Chưa chạy trên AWS thật. Phần S3 mới được kiểm tra với một S3 giả lập.
